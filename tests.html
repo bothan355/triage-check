@@ -1,0 +1,30 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Triage Check tests</title>
+<h1>Scoring tests</h1><pre id="log"></pre>
+<script src="cases.js"></script><script src="score.js"></script><script>
+const log=document.getElementById("log");
+let total=0,passed=0;
+function check(name,ok) {
+  total++;
+  if(ok) passed++;
+  log.textContent+=(ok?"PASS ":"FAIL ")+name+"\n";
+}
+function rejects(name,raw) {
+  try { evaluate(raw); check(name,false); }
+  catch { check(name,true); }
+}
+const a=evaluate(sample(0)), b=evaluate(sample(1));
+check("A totals",a.correct===6 && a.pass===6 && a.miss===0 && a.falseAlarm===1);
+check("B totals",b.correct===7 && b.pass===7 && b.miss===1 && b.falseAlarm===0);
+check("Paired changes",compare(a,b).gains===2 && compare(a,b).losses===1);
+const rows=JSON.parse(sample(0));
+rows[0].fact=1;
+const changed=evaluate(JSON.stringify(rows.reverse()));
+check("Evidence and order",changed.correct===6 && changed.pass===5 && changed.results[0].id==="01");
+rejects("Invalid JSON","oops");
+rejects("Missing row","[]");
+rejects("Duplicate",JSON.stringify([...rows,rows[0]]));
+for(const [field,value] of Object.entries({decision:"MAYBE",id:"99",fact:4,extra:1})){
+  rejects("Invalid "+field,JSON.stringify([{...rows[0],[field]:value},...rows.slice(1)]));
+}
+log.textContent+="\n"+passed+"/"+total+" passed";
+</script></html>

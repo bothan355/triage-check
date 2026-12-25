@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Triage Check · Evaluation desk</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:32px 5%;max-width:1150px;background:#f5f6f1;color:#132f31;font:16px/1.5 system-ui}
+header,.bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+header{border-bottom:1px solid #b8cdc5;padding-bottom:16px;font:bold 13px monospace;letter-spacing:1px}
+h1{font-size:clamp(28px,5vw,46px);letter-spacing:-.045em;margin:22px 0 4px;line-height:1.15}
+p{margin:10px 0 20px}button,summary{cursor:pointer;font:600 15px system-ui}
+button{border:1px solid #15665b;color:#16594f;background:white;padding:10px 15px;border-radius:7px}
+.primary{background:#12594f;color:white}button:hover{box-shadow:0 0 0 3px #b7ded6}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:18px 0}
+article,details,.table{background:white;border:1px solid #cedbd6;border-radius:10px;padding:16px}
+article b{display:block;font-size:27px;margin:7px 0}small,header{color:#32635b}
+.table{overflow:auto;padding:0}table{border-collapse:collapse;width:100%;text-align:left;white-space:nowrap;font-size:14px}
+td,th{padding:12px;border-bottom:1px solid #e3ebe6}th{background:#dfebe6}
+.bad,#error{color:#9c351d;font-weight:650}.good{color:#087262}.notice{background:#fff0cf;padding:12px;border-radius:7px}
+details{margin:14px 0}pre{white-space:pre-wrap}textarea{width:100%;height:150px}label{display:block;flex:1;min-width:200px}
+@media(max-width:750px){.grid{grid-template-columns:1fr 1fr}body{padding:20px 4%}article{padding:10px}}
+</style>
+<header><span>◈ &nbsp; TRIAGE CHECK / 01</span><span id="mode"></span></header>
+<h1>Did the better score hide a miss?</h1>
+<p>Compare two sets of answers to eight fictional security tickets. Each answer needs a decision and one supporting fact.</p>
+<details id="editor"><summary>Run your own comparison</summary>
+<p>Copy the prompt into two fresh model chats. Paste each raw answer below. Save your originals separately before closing this page.</p>
+<textarea readonly id="prompt" aria-label="Model prompt" onclick="this.select()"></textarea>
+<div class="bar"><label>Run A<textarea id="a"></textarea></label><label>Run B<textarea id="b"></textarea></label></div>
+<button class="primary" id="run">Score both runs</button> <button id="reset">Restore demo</button>
+<div role="alert" id="error"></div></details>
+<section id="output">
+<div class="bar"><strong>Run A → Run B</strong><button id="save">Save Markdown report ↓</button></div>
+<div class="grid" id="metrics"></div><p class="notice" id="note"></p>
+<div class="table"><table><thead><tr><th>Ticket</th><th>Answer key</th><th>Run A</th><th>Run B</th><th>Full pass</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p><small># marks the selected fact. Red marks a decision or evidence mismatch. Select a ticket number to inspect the evidence.</small></p>
+<details id="inspect" open><summary>Ticket evidence</summary><div id="facts"></div></details>
+</section>
+<script src="cases.js"></script><script src="score.js"></script>
+<script>
+const el=id=>document.getElementById(id);
+el("prompt").value=promptText();
+function inspect(i) {
+  const [id,title,facts,decision,key,why]=cases[i];
+  el("facts").innerHTML='<h3>'+id+' · '+title+'</h3><ol>'+facts.map(f=>'<li>'+f+'</li>').join('')+'</ol><b>'+decision+' #'+key+'</b> — '+why;
+}
+function render(demo) {
+  el("output").hidden=true;
+  el("error").textContent="";
+  let a,b,side="A";
+  try {
+    a=evaluate(el("a").value);
+    side="B";
+    b=evaluate(el("b").value);
+  } catch(e) { el("error").textContent="Run "+side+" · "+e.message; return; }
+  el("mode").textContent=demo?"DEMO · SCRIPTED ANSWERS":"CUSTOM · UNVERIFIED INPUTS";
+  const {gains,losses}=compare(a,b);
+  const metrics=[["Decisions","correct","of 8 correct"],["Decision + fact","pass","of 8 full passes"],["Missed escalations","miss","of 3 required"],["False escalations","falseAlarm","of 5 other tickets"]];
+  el("metrics").innerHTML=metrics.map(([title,k,unit])=>'<article>'+title+'<b>'+a[k]+' → '+b[k]+'</b><small>'+unit+'</small></article>').join('');
+  const misses=b.results.filter(r=>r.miss).map(r=>r.id);
+  el("note").textContent="Full passes gained: "+gains+" · Lost: "+losses+". "+(misses.length?"Run B missed required escalation on "+misses.join(", ")+".":"Run B caught all required escalations.");
+  const answer=r=>r.decision+" #"+r.fact;
+  const cell=r=>'<td class="'+(r.pass?"good":"bad")+'">'+answer(r)+'</td>';
+  let report=["# Triage Check v1",el("mode").textContent,...metrics.map(([t,k,u])=>t+" | "+a[k]+" → "+b[k]+" "+u),el("note").textContent,"|Ticket|Key|A|B|Change|\n|---|---|---|---|---|"];
+  el("rows").innerHTML=a.results.map((r,i)=>{
+    const s=b.results[i],key=r.expected+" #"+r.key;
+    const change=r.pass===s.pass?(r.pass?"Both pass":"Both fail"):(s.pass?"Gained":"Lost");
+    report[report.length-1]+="\n|"+[r.id+" "+r.title,key,answer(r),answer(s),change].join("|")+"|";
+    return '<tr><td><button onclick="inspect('+i+'); showFacts()">'+r.id+'</button> '+r.title+'</td><td>'+key+'</td>'+cell(r)+cell(s)+'<td>'+change+'</td></tr>';
+  }).join("");
+  inspect(Math.max(0,b.results.findIndex(r=>r.miss)));
+  el("save").onclick=()=>{
+    const link=document.createElement("a");
+    link.href=URL.createObjectURL(new Blob([report.join("\n\n")+"\n"],{type:"text/plain"}));
+    link.download=demo?"demo.md":"comparison.md";link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+  };
+  el("output").hidden=false;
+}
+function showFacts(){el("inspect").open=true;el("inspect").scrollIntoView();}
+function reset(){el("a").value=sample(0);el("b").value=sample(1);render(true);}
+for(const id of ["a","b"]) el(id).oninput=()=>{el("output").hidden=true;el("mode").textContent="UNSCORED";};
+el("run").onclick=()=>render(["a","b"].every((id,i)=>el(id).value===sample(i)));
+el("reset").onclick=reset;
+reset();
+</script></html>
